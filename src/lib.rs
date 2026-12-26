@@ -297,27 +297,22 @@ impl NeuQuant {
         let mut bestpos = -1;
         let mut bestbiaspos: i32 = bestpos;
 
-        for i in 0..self.netsize {
-            let bestbiasd_biased = bestbiasd + self.bias[i];
-            let mut dist;
-            let n = &self.network[i];
-            dist = abs(n.b - b);
-            dist += abs(n.r - r);
-            if dist < bestd || dist < bestbiasd_biased {
-                dist += abs(n.g - g);
-                dist += abs(n.a - a);
-                if dist < bestd {
-                    bestd = dist;
-                    bestpos = i as i32;
-                }
-                let biasdist = dist - self.bias[i];
-                if biasdist < bestbiasd {
-                    bestbiasd = biasdist;
-                    bestbiaspos = i as i32;
-                }
+        for (i, (n, &bias)) in self.network.iter().zip(&self.bias).enumerate() {
+            let dist = abs(n.b - b) + abs(n.r - r) + abs(n.g - g) + abs(n.a - a);
+            if dist < bestd {
+                bestd = dist;
+                bestpos = i as i32;
             }
-            self.freq[i] -= BETA * self.freq[i];
-            self.bias[i] += BETAGAMMA * self.freq[i];
+            let biasdist = dist - bias;
+            if biasdist < bestbiasd {
+                bestbiasd = biasdist;
+                bestbiaspos = i as i32;
+            }
+        }
+        // On its own, LLVM can vectorize this loop.
+        for (freq, bias) in self.freq.iter_mut().zip(&mut self.bias) {
+            *freq -= BETA * *freq;
+            *bias += BETAGAMMA * *freq;
         }
         self.freq[bestpos as usize] += BETA;
         self.bias[bestpos as usize] -= BETAGAMMA;
