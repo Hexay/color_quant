@@ -90,9 +90,7 @@ const GAMMA: f64 = 1024.0;
 const BETA: f64 = 1.0 / GAMMA;
 const BETAGAMMA: f64 = BETA * GAMMA;
 
-// four primes near 500 - assume no image has a length so large
-// that it is divisible by all four primes
-const PRIMES: [usize; 4] = [499, 491, 487, 503];
+const GOLDEN_RATIO: f64 = 1.618033988749895;
 
 pub enum ControlFlow {
     Break,
@@ -124,6 +122,24 @@ pub struct NeuQuant {
     freq: Vec<f64>,
     samplefac: i32,
     netsize: usize,
+}
+
+/// The distance between two samples, which visits every pixel before any is repeated.
+///
+/// A fixed distance fails if it is near a multiple of the width of the image: then the
+/// samples stay in a few diagonal bands. Steps of the golden ratio spread any number of
+/// samples evenly.
+fn sample_step(pixels: usize) -> usize {
+    fn gcd(a: usize, b: usize) -> usize {
+        if b == 0 {
+            a
+        } else {
+            gcd(b, a % b)
+        }
+    }
+
+    let start = max(1, (pixels as f64 / GOLDEN_RATIO) as usize);
+    (start..).find(|&step| gcd(step, pixels) == 1).unwrap_or(1)
 }
 
 impl NeuQuant {
@@ -353,10 +369,7 @@ impl NeuQuant {
         };
 
         let mut pos = 0;
-        let step = *PRIMES
-            .iter()
-            .find(|&&prime| lengthcount % prime != 0)
-            .unwrap_or(&PRIMES[3]);
+        let step = sample_step(lengthcount);
 
         let mut i = 0;
         while i < samplepixels {
@@ -507,5 +520,48 @@ impl NeuQuant {
         }
 
         best_pos
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn samples_are_spread_over_the_whole_image() {
+        for (width, height) in [
+            (500, 500),
+            (499, 500),
+            (250, 800),
+            (1000, 600),
+            (1920, 1080),
+        ] {
+            let pixels = width * height;
+            let step = sample_step(pixels);
+            let mut samples_per_tile = [0; 100];
+            let mut pos = 0;
+            for _ in 0..pixels / 30 {
+                let (x, y) = (pos % width, pos / width);
+                samples_per_tile[y * 10 / height * 10 + x * 10 / width] += 1;
+                pos = (pos + step) % pixels;
+            }
+            let expected = pixels / 30 / 100;
+            assert!(
+                samples_per_tile
+                    .iter()
+                    .all(|&n| n > expected / 2 && n < expected * 2),
+                "{}x{}: {:?}",
+                width,
+                height,
+                samples_per_tile
+            );
+        }
+    }
+
+    #[test]
+    fn small_images() {
+        for pixels in 0..100 {
+            NeuQuant::new(1, 64, &vec![7; pixels * CHANNELS]);
+        }
     }
 }
